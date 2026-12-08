@@ -2,7 +2,7 @@ import os
 
 MOODLE_URL = os.environ.get("MOODLE_URL", "https://elearning.uab.pt").rstrip("/")
 DATABASE_URL = os.environ["DATABASE_URL"]
-MCP_SECRET = os.environ["MCP_SECRET"]          # parte secreta do URL do conector
+ACCESS_PASSWORD = os.environ["ACCESS_PASSWORD"]  # palavra-passe da página de login OAuth
 ADMIN_SECRET = os.environ["ADMIN_SECRET"]      # para renovar o token por HTTP
 PUBLIC_HOST = os.environ.get("PUBLIC_HOST", "estudos.irrivio.com")
 TZ = os.environ.get("TZ", "Europe/Lisbon")

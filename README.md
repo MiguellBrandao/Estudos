@@ -13,14 +13,16 @@ Sincroniza os cursos da PlataformAbERTA (elearning.uab.pt) e põe-nos à disposi
 | `DATABASE_URL` | Postgres |
 | `MOODLE_TOKEN` | Token inicial da app Moodle (ver "Renovar o acesso") |
 | `COURSE_IDS` | Ids dos cursos a sincronizar no primeiro arranque, separados por vírgulas. Depois são geridos com `gerir_cursos` |
-| `MCP_SECRET` | Parte secreta do URL do conector: `https://estudos.irrivio.com/mcp/<MCP_SECRET>` |
+| `ACCESS_PASSWORD` | Palavra-passe da página de login (OAuth) que aparece quando se liga o conector |
 | `ADMIN_SECRET` | Protege `/admin/token` e `/admin/sync` |
 | `PUBLIC_HOST` | `estudos.irrivio.com` |
 | `SYNC_HOUR` | Hora da sincronização diária (por defeito 6) |
 
 ## Ligar ao Claude
 
-Em claude.ai → **Definições → Conectores → Adicionar conector personalizado**, cola o URL `https://estudos.irrivio.com/mcp/<MCP_SECRET>`. O conector fica disponível na web, na app de computador e no telemóvel.
+Em claude.ai → **Definições → Conectores → Adicionar conector personalizado**, cola `https://estudos.irrivio.com/mcp` e carrega em **Ligar**. Abre-se a página de login do servidor: escreve a `ACCESS_PASSWORD` e autoriza. O conector fica disponível na web, na app de computador e no telemóvel.
+
+O acesso é feito por OAuth 2.1, com registo dinâmico de clientes e PKCE. Os tokens de acesso duram 1 hora e renovam-se sozinhos durante até 90 dias sem uso. No Postgres só ficam guardados os hashes. Depois de 8 tentativas falhadas, a página de login bloqueia esse IP durante 15 minutos. Para cortar todos os acessos, muda a `ACCESS_PASSWORD` e corre `DELETE FROM oauth_tokens;`.
 
 ## Renovar o acesso (quando o token expirar)
 
@@ -46,7 +48,7 @@ Para forçar uma sincronização: `curl -X POST -H "Authorization: Bearer $ADMIN
 
 ```bash
 docker run -d --name estudos-pg -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=estudos -p 55432:5432 postgres:17-alpine
-DATABASE_URL=postgresql://postgres:dev@localhost:55432/estudos MCP_SECRET=dev ADMIN_SECRET=dev \
+DATABASE_URL=postgresql://postgres:dev@localhost:55432/estudos ACCESS_PASSWORD=dev ADMIN_SECRET=dev \
   MOODLE_TOKEN=... COURSE_IDS=25269 PUBLIC_HOST=localhost uv run python -m estudos.server
 ```
 

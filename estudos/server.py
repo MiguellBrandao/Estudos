@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import uvicorn
+from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
@@ -15,7 +16,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Mount, Route
 
-from . import config, db, sync
+from . import auth, config, db, sync
 from .moodle import Moodle, TokenInvalido
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -23,8 +24,18 @@ log = logging.getLogger("estudos")
 TZ = ZoneInfo(config.TZ)
 PART = 15000  # caracteres por parte em `ler`
 
+BASE_URL = f"https://{config.PUBLIC_HOST}"
+
 mcp = MCPServer(
     name="Estudos UAb",
+    auth_server_provider=auth.provider,
+    auth=AuthSettings(
+        issuer_url=BASE_URL,
+        resource_server_url=f"{BASE_URL}/mcp",
+        validate_token_resource=False,
+        client_registration_options=ClientRegistrationOptions(enabled=True),
+        revocation_options=RevocationOptions(enabled=True),
+    ),
     instructions=(
         "Conteúdos dos cursos da PlataformAbERTA (Universidade Aberta) da estudante, sincronizados "
         "diariamente. Usa `listar_cursos` e `ver_curso` para navegar, `pesquisar` para encontrar matéria, "
@@ -322,8 +333,9 @@ async def daily_loop():
 
 def build_app():
     db.init()
+    auth.init()
     inner = mcp.streamable_http_app(
-        streamable_http_path=f"/mcp/{config.MCP_SECRET}",
+        streamable_http_path="/mcp",
         stateless_http=True,
         json_response=True,
         host="0.0.0.0",
@@ -345,6 +357,7 @@ def build_app():
             Route("/", health),
             Route("/admin/token", admin_token, methods=["POST"]),
             Route("/admin/sync", admin_sync, methods=["POST"]),
+            Route("/login", auth.login, methods=["GET", "POST"]),
             Mount("/", app=inner),
         ],
         lifespan=lifespan,
