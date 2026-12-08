@@ -11,7 +11,7 @@ import unicodedata
 from datetime import datetime, timezone
 
 from . import config, db
-from .extract import file_to_text, html_to_text, wanted
+from .extract import OCR_PENDING, file_to_text, html_to_text, wanted
 from .moodle import Moodle, MoodleErro, TokenInvalido
 
 log = logging.getLogger(__name__)
@@ -63,6 +63,9 @@ async def sync_all() -> dict:
                     resumo[cid] = {"erro": str(e)}
             result = {"ok": True, "inicio": started.isoformat(),
                       "fim": datetime.now(timezone.utc).isoformat(), "cursos": resumo}
+            # Conteúdo todo já gravado; o OCR (lento) dos PDFs digitalizados vem depois.
+            db.set_state("last_sync", result)
+            result["ocr"] = await ocr_pending(m, ids, started)
         except TokenInvalido as e:
             db.set_state("token_status", {"ok": False, "verificado": started.isoformat(), "erro": str(e)})
             result = {"ok": False, "erro": "O acesso à PlataformAbERTA expirou: é preciso renovar o token."}
@@ -74,6 +77,37 @@ async def sync_all() -> dict:
             db.set_state("sync_progress", None)
         db.set_state("last_sync", result)
         return result
+
+
+async def ocr_pending(m: Moodle, ids: list[int], started) -> dict:
+    """Segunda fase: OCR dos PDFs digitalizados, sem bloquear o resto do conteúdo."""
+    with db.conn() as c:
+        rows = c.execute("SELECT key, title, url, meta FROM items WHERE NOT removed AND course_id = ANY(%s) "
+                         "AND text = %s", (ids, OCR_PENDING)).fetchall()
+    if not rows:
+        return {"ficheiros": 0}
+    done = 0
+    slots = asyncio.Semaphore(2)
+
+    async def one(row):
+        nonlocal done
+        async with slots:
+            fileurl = row["meta"].get("fileurl")
+            data = await m.download(fileurl, config.MAX_FILE_MB * 1024 * 1024) if fileurl else None
+            if data is None:
+                return
+            text = await asyncio.to_thread(file_to_text, row["meta"]["filename"], data, True)
+            h = hashlib.sha1((row["title"] + "\x00" + text).encode()).hexdigest()
+            with db.conn() as c:  # não conta como alteração: é o mesmo ficheiro, agora legível
+                c.execute("UPDATE items SET text=%s, hash=%s WHERE key=%s AND text=%s",
+                          (text, h, row["key"], OCR_PENDING))
+            done += 1
+            db.set_state("sync_progress", {"inicio": started.isoformat(),
+                                           "fase": f"OCR de PDFs digitalizados ({done}/{len(rows)})"})
+
+    db.set_state("sync_progress", {"inicio": started.isoformat(), "fase": f"OCR de PDFs digitalizados (0/{len(rows)})"})
+    await asyncio.gather(*(one(r) for r in rows))
+    return {"ficheiros": len(rows), "feitos": done}
 
 
 async def sync_deadlines(m: Moodle, ids: list[int]) -> dict[int, str]:
@@ -260,7 +294,8 @@ async def _forums(m: Moodle, cid: int) -> dict[int, list[dict]]:
 
 def _file_job(m, sem, old, add, key, kind, title, section, url, f, html=False, parent=None):
     async def run():
-        meta = {"tm": f.get("timemodified"), "size": f.get("filesize"), "filename": f["filename"]}
+        meta = {"tm": f.get("timemodified"), "size": f.get("filesize"), "filename": f["filename"],
+                "fileurl": f["fileurl"]}
         if parent:
             meta["atividade"] = parent
         prev = old.get(key)
@@ -276,7 +311,7 @@ def _file_job(m, sem, old, add, key, kind, title, section, url, f, html=False, p
         elif html:
             text = html_to_text(data.decode("utf-8", "replace"))
         else:
-            text = await asyncio.to_thread(file_to_text, f["filename"], data)
+            text = await asyncio.to_thread(file_to_text, f["filename"], data, False)
         add(key, kind, title, section, url, text, meta)
     return run()
 

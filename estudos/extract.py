@@ -53,11 +53,14 @@ def wanted(filename: str) -> bool:
     return any(name.endswith(ext) for ext in TEXT_EXT)
 
 
-def file_to_text(filename: str, data: bytes) -> str:
+OCR_PENDING = "[PDF digitalizado — o texto está a ser extraído por OCR e fica disponível em breve]"
+
+
+def file_to_text(filename: str, data: bytes, ocr: bool = True) -> str:
     name = filename.lower()
     try:
         if name.endswith(".pdf"):
-            return _pdf(data)
+            return _pdf(data, ocr)
         if name.endswith(".docx"):
             return _docx(data)
         if name.endswith(".pptx"):
@@ -74,7 +77,7 @@ def file_to_text(filename: str, data: bytes) -> str:
     return ""
 
 
-def _pdf(data: bytes) -> str:
+def _pdf(data: bytes, ocr: bool = True) -> str:
     from pypdf import PdfReader
     reader = PdfReader(io.BytesIO(data))
     pages = []
@@ -83,16 +86,18 @@ def _pdf(data: bytes) -> str:
         if t.strip():
             pages.append(f"[página {i}]\n{t}")
     if not pages or sum(len(p) for p in pages) < 40 * len(reader.pages):
-        ocr = _ocr_pdf(data, len(reader.pages))
-        if ocr:
-            return ocr
+        if not ocr:
+            return OCR_PENDING
+        text = _ocr_pdf(data, len(reader.pages))
+        if text:
+            return text
     if not pages:
         return "[PDF sem texto extraível — provavelmente digitalizado como imagem]"
     return tidy("\n\n".join(pages))
 
 
 OCR_MAX_PAGES = 200
-_ocr_slots = __import__("threading").Semaphore(2)  # OCR é pesado: no máximo 2 em paralelo
+_ocr_slots = __import__("threading").Semaphore(3)  # OCR é pesado: no máximo 3 páginas em paralelo
 
 
 def _ocr_pdf(data: bytes, npages: int) -> str:

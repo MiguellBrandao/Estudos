@@ -21,6 +21,7 @@ from .moodle import Moodle, TokenInvalido
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("estudos")
+logging.getLogger("httpx").setLevel(logging.WARNING)  # os URLs dos ficheiros levam o token
 TZ = ZoneInfo(config.TZ)
 PART = 15000  # caracteres por parte em `ler`
 
