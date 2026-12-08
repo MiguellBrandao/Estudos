@@ -1,0 +1,19 @@
+[project]
+name = "estudos"
+version = "0.1.0"
+description = "Sincroniza os cursos da PlataformAbERTA (UAb) e expõe-nos ao Claude por MCP"
+authors = [
+    { name = "Miguel Brandão", email = "miguellbwork@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "beautifulsoup4>=4.15.0",
+    "fonttools>=4.69.1",
+    "httpx>=0.29.0",
+    "mcp[cli]>=2.3.0",
+    "psycopg[binary,pool]>=3.3.10",
+    "pypdf>=7.3.1",
+    "python-docx>=1.2.0",
+    "python-pptx>=1.0.2",
+    "uvicorn>=0.56.0",
+]
